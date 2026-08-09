@@ -417,24 +417,50 @@ function extractProcessedHtml(htmlText) {
   return trimmed || null;
 }
 
-// ── Word-definition dictionary (Japanese Wiktionary) ─────────────────────────
-// Definitions are sourced from Japanese Wiktionary (the `ja` edition), replacing
-// the former EZFurigana TKGJE endpoint. Two interchangeable backends are wired;
-// select one with DICT_SOURCE:
+// ── Word-definition dictionary ───────────────────────────────────────────────
+// The user picks the source in Settings (stored as `dictSource` in sync storage):
+//   'wiktionary' (default) — Japanese Wiktionary, monolingual Japanese senses.
+//   'tkgje'                — the EZFurigana word-definition endpoint (English,
+//                            JMdict-style senses).
+// The Wiktionary path itself has two interchangeable backends, chosen by
+// WIKTIONARY_BACKEND:
 //   'mediawiki' — ja.wiktionary.org Action API. Handles CJK titles + CORS
 //                 natively, needs no infrastructure. Default.
-//   'wiktapi'   — a WiktAPI instance (clean JSON). Point WIKTAPI_BASE at your own
-//                 self-hosted host and add it to host_permissions. NOTE: the
-//                 public api.wiktapi.dev currently 404s on CJK path segments, so
-//                 verify a kanji lookup against your instance before switching.
-// Both backends are normalized to the shape content-tooltip.js expects:
+//   'wiktapi'   — a WiktAPI instance (clean JSON). NOTE: the public
+//                 api.wiktapi.dev currently 404s on CJK path segments; self-host
+//                 and verify before switching.
+// All sources are normalized to the shape content-tooltip.js expects:
 //   { entries: [ { senses: [ { glosses: string[], pos: string[] } ], kana: string[] } ] }
 // or { error: true } when nothing usable is found.
-const DICT_SOURCE = 'mediawiki';
+const WIKTIONARY_BACKEND = 'mediawiki';
+const DEFAULT_DICT_SOURCE = 'auto';
 const WIKT_EDITION = 'ja';
 const WIKTAPI_BASE = 'https://api.wiktapi.dev';
 const MEDIAWIKI_BASE = 'https://ja.wiktionary.org';
 const DICTIONARY_MAX_SENSES = 6;
+
+// Resolve the effective source. 'auto' (default) follows the UI language:
+// Japanese → Wiktionary (monolingual JP senses), otherwise TKGJE (English senses).
+// 'wiktionary' / 'tkgje' are explicit user overrides.
+async function getDictSource() {
+  try {
+    const { dictSource, uiLanguage } = await chrome.storage.sync.get({
+      dictSource: DEFAULT_DICT_SOURCE,
+      uiLanguage: 'auto',
+    });
+    if (dictSource === 'tkgje') return 'tkgje';
+    if (dictSource === 'wiktionary') return 'wiktionary';
+    return resolveUiLang(uiLanguage) === 'ja' ? 'wiktionary' : 'tkgje';
+  } catch (_) {
+    return 'wiktionary';
+  }
+}
+
+function resolveUiLang(uiLanguage) {
+  if (uiLanguage === 'ja' || uiLanguage === 'en') return uiLanguage;
+  const ui = (chrome.i18n?.getUILanguage?.() || '').toLowerCase();
+  return ui.startsWith('ja') ? 'ja' : 'en';
+}
 
 export async function lookupDefinition(word) {
   const term = (word || '').trim();
@@ -449,19 +475,58 @@ export async function lookupDefinition(word) {
     }
   }
 
-  const cached = definitionCache.get(term);
+  const source = await getDictSource();
+  // Key the cache by source so switching TKGJE <-> Wiktionary never serves the
+  // other source's entry for the same word.
+  const cacheKey = `${source}|${term}`;
+  const cached = definitionCache.get(cacheKey);
   if (cached && now - cached.timestamp < DEFINITION_CACHE_TTL) {
     return cached.data;
   }
 
-  const data = DICT_SOURCE === 'wiktapi'
-    ? await lookupViaWiktApi(term)
-    : await lookupViaMediaWiki(term);
+  let data;
+  if (source === 'tkgje') {
+    data = await lookupViaTkgje(term);
+  } else {
+    data = WIKTIONARY_BACKEND === 'wiktapi'
+      ? await lookupViaWiktApi(term)
+      : await lookupViaMediaWiki(term);
+  }
 
-  // Wiktionary is public data (no nonce gate), so cache every resolved result —
-  // including structured "not found" so repeated misses don't re-hit the network.
-  definitionCache.set(term, { data, timestamp: now });
+  // Public data, no nonce gate — cache every resolved result (including a
+  // structured "not found") so repeated lookups don't re-hit the network.
+  definitionCache.set(cacheKey, { data, timestamp: now });
   return data;
+}
+
+// TKGJE — the EZFurigana word-definition endpoint (English, JMdict-style senses).
+// Already returns the normalized { entries: [...] } shape.
+async function lookupViaTkgje(term) {
+  const endpoints = [
+    `${API_BASE_URL}/api/extension/word-definition?word=${encodeURIComponent(term)}`,
+    `${API_BASE_URL}/api/word-definition/${encodeURIComponent(term)}`,
+  ];
+  let lastError = null;
+  const nonce = await _getExtNonce();
+
+  for (const endpoint of endpoints) {
+    try {
+      const url = new URL(endpoint);
+      if (nonce) url.searchParams.set('ext_nonce', nonce);
+      const response = await fetch(url.toString(), { method: 'GET', credentials: 'omit', mode: 'cors' });
+      if (!response.ok) {
+        lastError = new Error(`API request failed: ${response.status} ${response.statusText}`);
+        continue;
+      }
+      return await response.json();
+    } catch (err) {
+      lastError = err;
+      console.error('TKGJE definition fetch exception', endpoint, err);
+      continue;
+    }
+  }
+
+  throw lastError || new Error('Definition lookup failed');
 }
 
 // WiktAPI: clean JSON — { word, edition, entries:[{ pos, senses:[{glosses:[]}], forms:[], sounds:[] }] }.

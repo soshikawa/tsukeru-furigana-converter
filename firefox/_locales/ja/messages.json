@@ -44,6 +44,30 @@
   "settings_section_furigana_appearance": {
     "message": "ふりがな表示"
   },
+  "settings_section_language": {
+    "message": "言語"
+  },
+  "settings_language_auto": {
+    "message": "システムの言語"
+  },
+  "settings_language_english": {
+    "message": "English"
+  },
+  "settings_language_japanese": {
+    "message": "日本語"
+  },
+  "settings_section_dictionary": {
+    "message": "辞書"
+  },
+  "settings_dict_auto": {
+    "message": "言語に合わせる"
+  },
+  "settings_dict_wiktionary": {
+    "message": "Wiktionary（日本語）"
+  },
+  "settings_dict_tkgje": {
+    "message": "TKGJE（英語）"
+  },
   "settings_label_size": {
     "message": "サイズ"
   },

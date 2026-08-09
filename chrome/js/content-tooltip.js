@@ -142,7 +142,9 @@ async function showDefinitionTooltip(ruby, wordInfo) {
   try {
     const definitionData = await lookupDefinition(wordInfo.word);
     if (tooltip._lookupVersion !== myToken) return;
-    renderDefinitionTooltip(tooltip, wordInfo, definitionData);
+    const uiLang = await getTsukeruUiLang();
+    if (tooltip._lookupVersion !== myToken) return;
+    renderDefinitionTooltip(tooltip, wordInfo, definitionData, uiLang);
   } catch (err) {
     if (tooltip._lookupVersion !== myToken) return;
     console.error('Tsukeru: dictionary lookup failed', err);
@@ -379,6 +381,55 @@ function generateAltReadingsDropdown(alternativeReadings, uniqueId) {
     </div>`;
 }
 
+// ── Part-of-speech labels (bilingual, follow the popup language switcher) ──────
+// Recognizes both the English POS tags from the furigana backend (ruby data-pos)
+// and the Japanese POS headings from ja.wiktionary, and renders either in the
+// active UI language. Unknown labels fall back to the original text unchanged.
+// `var` (not const) so a re-injected content script doesn't hit a redeclaration.
+var TSUKERU_POS_TABLE = [
+  { ja: '名詞', en: 'Noun', aliases: ['noun'] },
+  { ja: '固有名詞', en: 'Proper noun', aliases: ['proper noun', 'proper-noun'] },
+  { ja: '代名詞', en: 'Pronoun', aliases: ['pronoun'] },
+  { ja: '動詞', en: 'Verb', aliases: ['verb'] },
+  { ja: '助動詞', en: 'Aux. verb', aliases: ['auxiliary verb', 'auxiliary', 'aux'] },
+  { ja: '形容詞', en: 'Adjective', aliases: ['adjective', 'i-adjective'] },
+  { ja: '形容動詞', en: 'Adj. (na)', aliases: ['adjectival noun', 'na-adjective'] },
+  { ja: '副詞', en: 'Adverb', aliases: ['adverb'] },
+  { ja: '助詞', en: 'Particle', aliases: ['particle'] },
+  { ja: '接続詞', en: 'Conjunction', aliases: ['conjunction'] },
+  { ja: '感動詞', en: 'Interjection', aliases: ['interjection'] },
+  { ja: '連体詞', en: 'Prenominal', aliases: ['prenominal', 'adnominal'] },
+  { ja: '接頭辞', en: 'Prefix', aliases: ['prefix'] },
+  { ja: '接尾辞', en: 'Suffix', aliases: ['suffix'] },
+  { ja: '助数詞', en: 'Counter', aliases: ['counter'] },
+  { ja: '数詞', en: 'Numeral', aliases: ['numeral', 'number'] },
+  { ja: '表現', en: 'Expression', aliases: ['expression', 'phrase'] },
+];
+
+function translatePos(raw, lang) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  // Drop any qualifier after a colon / bracket / middle dot (e.g. "動詞：話す").
+  const core = text.split(/[：:（(・]/)[0].trim();
+  const lower = core.toLowerCase();
+  const entry = TSUKERU_POS_TABLE.find(
+    (p) => p.ja === core || p.en.toLowerCase() === lower || p.aliases.includes(lower)
+  );
+  if (!entry) return text; // unknown label — leave as-is
+  return lang === 'ja' ? entry.ja : entry.en;
+}
+
+// Resolve the effective UI language for the tooltip: the popup's saved override
+// ('en'/'ja') when set, otherwise the browser UI language.
+async function getTsukeruUiLang() {
+  try {
+    const { uiLanguage } = await chrome.storage.sync.get({ uiLanguage: 'auto' });
+    if (uiLanguage === 'ja' || uiLanguage === 'en') return uiLanguage;
+  } catch (_) { /* fall through to the browser language */ }
+  const ui = (chrome.i18n?.getUILanguage?.() || '').toLowerCase();
+  return ui.startsWith('ja') ? 'ja' : 'en';
+}
+
 // ── Definition rendering ──────────────────────────────────────────────────────
 
 function normalizeDefinitionData(data) {
@@ -406,7 +457,7 @@ function normalizeDefinitionData(data) {
   };
 }
 
-function renderDefinitionTooltip(tooltip, wordInfo, data) {
+function renderDefinitionTooltip(tooltip, wordInfo, data, uiLang = 'en') {
   if (data?.error) {
     tooltip.innerHTML = getTooltipErrorHtml(
       wordInfo.word,
@@ -429,7 +480,7 @@ function renderDefinitionTooltip(tooltip, wordInfo, data) {
   const readingText = wordInfo.reading || normalized.reading;
   const displayWord = wordInfo.word;
   const jlptBadge = wordInfo.jlpt ? `<span class="tsukeru-badge-jlpt tsukeru-bg-jlpt-${wordInfo.jlpt}">N${escapeHtml(wordInfo.jlpt)}</span>` : '';
-  const posBadge = wordInfo.pos ? `<span class="tsukeru-badge-pos">${escapeHtml(wordInfo.pos.split(',')[0].trim())}</span>` : '';
+  const posBadge = wordInfo.pos ? `<span class="tsukeru-badge-pos">${escapeHtml(translatePos(wordInfo.pos.split(',')[0].trim(), uiLang))}</span>` : '';
 
   let html = `
       <div class="tooltip-word tsukeru-header-row">
@@ -480,7 +531,8 @@ function renderDefinitionTooltip(tooltip, wordInfo, data) {
 
     html += `<div class="tooltip-sense tsukeru-sense-row">`;
     if (sense.pos && sense.pos.length) {
-      html += `<div class="tooltip-pos tsukeru-sense-pos">${escapeHtml(sense.pos.slice(0, 2).join(', '))}</div>`;
+      const posText = sense.pos.slice(0, 2).map((p) => translatePos(p, uiLang)).join(', ');
+      html += `<div class="tooltip-pos tsukeru-sense-pos">${escapeHtml(posText)}</div>`;
     }
     html += `<div class="tooltip-gloss tsukeru-sense-gloss">${escapeHtml(gloss)}</div>`;
     html += `</div>`;

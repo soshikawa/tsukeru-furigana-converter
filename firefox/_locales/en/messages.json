@@ -44,6 +44,30 @@
   "settings_section_furigana_appearance": {
     "message": "Furigana Appearance"
   },
+  "settings_section_language": {
+    "message": "Language"
+  },
+  "settings_language_auto": {
+    "message": "System default"
+  },
+  "settings_language_english": {
+    "message": "English"
+  },
+  "settings_language_japanese": {
+    "message": "日本語"
+  },
+  "settings_section_dictionary": {
+    "message": "Dictionary"
+  },
+  "settings_dict_auto": {
+    "message": "Match language"
+  },
+  "settings_dict_wiktionary": {
+    "message": "Wiktionary (Japanese)"
+  },
+  "settings_dict_tkgje": {
+    "message": "TKGJE (English)"
+  },
   "settings_label_size": {
     "message": "Size"
   },

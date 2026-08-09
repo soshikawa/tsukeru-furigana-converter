@@ -54,6 +54,26 @@
     <!-- Settings Tab -->
     <div class="tab-content" id="settings-tab">
     <div class="settings-section">
+      <div class="section-title" data-i18n="settings_section_language">Language</div>
+      <div class="setting-group">
+        <select id="uiLanguage">
+          <option value="auto" data-i18n="settings_language_auto">System default</option>
+          <option value="en" data-i18n="settings_language_english">English</option>
+          <option value="ja" data-i18n="settings_language_japanese">日本語</option>
+        </select>
+      </div>
+    </div>
+    <div class="settings-section">
+      <div class="section-title" data-i18n="settings_section_dictionary">Dictionary</div>
+      <div class="setting-group">
+        <select id="dictSource">
+          <option value="auto" data-i18n="settings_dict_auto">Match language</option>
+          <option value="wiktionary" data-i18n="settings_dict_wiktionary">Wiktionary (Japanese)</option>
+          <option value="tkgje" data-i18n="settings_dict_tkgje">TKGJE (English)</option>
+        </select>
+      </div>
+    </div>
+    <div class="settings-section">
       <div class="section-title" data-i18n="settings_section_furigana_appearance">Furigana Appearance</div>
 
       <div class="setting-group">

@@ -20,7 +20,7 @@ Security Notes:
 - No secret handling or persistent sensitive data storage.
 */
 // Entry point: tab navigation, report modal wiring, and bootstrap.
-import { initSettingsForm, closeReportModal, applyI18nToPopupDom, t } from './popup-settings.js';
+import { initSettingsForm, closeReportModal, applyI18nToPopupDom, t, initI18n } from './popup-settings.js';
 import { initVocabularyTab, initVocabModeTab, loadVocabulary, loadVocabMode } from './popup-vocab.js';
 
 // ── Tab navigation ────────────────────────────────────────────────────────────
@@ -95,7 +95,8 @@ function getEzfuriganaHomeUrl() {
   return lang.startsWith('ja') ? 'https://www.ezfurigana.com/jp' : 'https://www.ezfurigana.com/';
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  await initI18n();
   applyI18nToPopupDom();
 
   const reviewLink = document.getElementById('header-review-link');

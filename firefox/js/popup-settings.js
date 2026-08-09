@@ -33,6 +33,8 @@ export const DEFAULT_SETTINGS = {
   rubySize: 0.65,
   rubyColor: '#475569',
   rubyWeight: 'normal',
+  uiLanguage: 'auto',
+  dictSource: 'auto',
 };
 
 export const DICTIONARY_MAX_SENSES = 3;
@@ -40,7 +42,55 @@ export const DEFINITION_CACHE_TTL = 5 * 60 * 1000;
 
 // ── Shared DOM/tab utilities ──────────────────────────────────────────────────
 
+// ── Runtime UI language override ───────────────────────────────────────────────
+// chrome.i18n locks messages to the browser UI language, so to let users force a
+// language we load that locale's messages.json directly and consult it first.
+// null = follow the browser (chrome.i18n) exactly as before.
+let overrideMessages = null;
+
+export async function initI18n() {
+  try {
+    const { uiLanguage } = await chrome.storage.sync.get({ uiLanguage: DEFAULT_SETTINGS.uiLanguage });
+    await setUiLanguage(uiLanguage, false);
+  } catch (_) {
+    overrideMessages = null;
+  }
+}
+
+export async function setUiLanguage(lang, persist = true) {
+  if (persist) {
+    try { await chrome.storage.sync.set({ uiLanguage: lang }); } catch (_) { /* non-fatal */ }
+  }
+  if (!lang || lang === 'auto') {
+    overrideMessages = null;
+    return;
+  }
+  try {
+    const res = await fetch(chrome.runtime.getURL(`_locales/${lang}/messages.json`));
+    const data = await res.json();
+    const map = {};
+    for (const key in data) map[key] = data[key].message;
+    overrideMessages = map;
+  } catch (e) {
+    console.warn('Tsukeru: failed to load locale override', lang, e);
+    overrideMessages = null; // fall back to the browser language
+  }
+}
+
+// Mirror chrome.i18n.getMessage substitution handling ($1..$9, and $$ -> $).
+function formatMessage(message, substitutions) {
+  const subs = substitutions == null ? [] : (Array.isArray(substitutions) ? substitutions : [substitutions]);
+  return message.replace(/\$([1-9])|\$\$/g, (match, digit) => {
+    if (match === '$$') return '$';
+    const value = subs[Number(digit) - 1];
+    return value == null ? '' : String(value);
+  });
+}
+
 export function t(key, substitutions, fallback = '') {
+  if (overrideMessages && overrideMessages[key] != null) {
+    return formatMessage(overrideMessages[key], substitutions) || fallback;
+  }
   const message = chrome.i18n?.getMessage ? chrome.i18n.getMessage(key, substitutions) : '';
   return message || fallback;
 }
@@ -187,6 +237,8 @@ export async function initSettingsForm() {
   const applyBtn = document.getElementById('applyBtn');
   const clearBtn = document.getElementById('clearBtn');
   const jlptSelect = document.getElementById('jlptLevel');
+  const uiLanguageSelect = document.getElementById('uiLanguage');
+  const dictSourceSelect = document.getElementById('dictSource');
   const furiganaTypeSelect = document.getElementById('furiganaType');
   const firstOccurrenceCheckbox = document.getElementById('firstOccurrenceOnly');
   const watchDynamicCheckbox = document.getElementById('watchDynamic');
@@ -200,6 +252,8 @@ export async function initSettingsForm() {
   // Load stored settings
   const stored = await chrome.storage.sync.get(DEFAULT_SETTINGS);
   jlptSelect.value = String(stored.jlptLevel ?? DEFAULT_SETTINGS.jlptLevel);
+  if (uiLanguageSelect) uiLanguageSelect.value = stored.uiLanguage || DEFAULT_SETTINGS.uiLanguage;
+  if (dictSourceSelect) dictSourceSelect.value = stored.dictSource || DEFAULT_SETTINGS.dictSource;
   furiganaTypeSelect.value = stored.furiganaType || DEFAULT_SETTINGS.furiganaType;
   firstOccurrenceCheckbox.checked = stored.firstOccurrenceOnly ?? DEFAULT_SETTINGS.firstOccurrenceOnly;
   watchDynamicCheckbox.checked = stored.watchDynamic ?? DEFAULT_SETTINGS.watchDynamic;
@@ -252,6 +306,21 @@ export async function initSettingsForm() {
       chrome.tabs.sendMessage(tab.id, { action: 'updateJLPT', level: jlptSelect.value }).catch(() => {});
     }
   });
+  if (uiLanguageSelect) {
+    uiLanguageSelect.addEventListener('change', async () => {
+      await setUiLanguage(uiLanguageSelect.value);
+      // Reload the popup so every string (static + dynamically rendered) re-renders
+      // in the chosen language from a single bootstrap path.
+      location.reload();
+    });
+  }
+  if (dictSourceSelect) {
+    dictSourceSelect.addEventListener('change', async () => {
+      // Stored separately (not part of saveSettings' appearance payload). The
+      // content script clears its definition cache on this change.
+      try { await chrome.storage.sync.set({ dictSource: dictSourceSelect.value }); } catch (_) { /* non-fatal */ }
+    });
+  }
   furiganaTypeSelect.addEventListener('change', saveSettings);
   firstOccurrenceCheckbox.addEventListener('change', saveSettings);
   watchDynamicCheckbox.addEventListener('change', saveSettings);

@@ -233,6 +233,17 @@ if (!window.__TSUKERU_LOADED__) {
   var definitionCache = new Map();
   var originalTextMap = new WeakMap();
 
+  // When the dictionary source changes (TKGJE <-> Wiktionary), drop cached
+  // definitions so the next word click fetches from the newly selected source.
+  if (chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      // uiLanguage matters too: with dictSource 'auto', the source follows it.
+      if (area === 'sync' && (changes.dictSource || changes.uiLanguage)) {
+        definitionCache.clear();
+      }
+    });
+  }
+
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'applyFurigana') {
       applyFurigana(request.settings)
