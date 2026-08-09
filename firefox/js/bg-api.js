@@ -417,6 +417,25 @@ function extractProcessedHtml(htmlText) {
   return trimmed || null;
 }
 
+// ── Word-definition dictionary (Japanese Wiktionary) ─────────────────────────
+// Definitions are sourced from Japanese Wiktionary (the `ja` edition), replacing
+// the former EZFurigana TKGJE endpoint. Two interchangeable backends are wired;
+// select one with DICT_SOURCE:
+//   'mediawiki' — ja.wiktionary.org Action API. Handles CJK titles + CORS
+//                 natively, needs no infrastructure. Default.
+//   'wiktapi'   — a WiktAPI instance (clean JSON). Point WIKTAPI_BASE at your own
+//                 self-hosted host and add it to host_permissions. NOTE: the
+//                 public api.wiktapi.dev currently 404s on CJK path segments, so
+//                 verify a kanji lookup against your instance before switching.
+// Both backends are normalized to the shape content-tooltip.js expects:
+//   { entries: [ { senses: [ { glosses: string[], pos: string[] } ], kana: string[] } ] }
+// or { error: true } when nothing usable is found.
+const DICT_SOURCE = 'mediawiki';
+const WIKT_EDITION = 'ja';
+const WIKTAPI_BASE = 'https://api.wiktapi.dev';
+const MEDIAWIKI_BASE = 'https://ja.wiktionary.org';
+const DICTIONARY_MAX_SENSES = 6;
+
 export async function lookupDefinition(word) {
   const term = (word || '').trim();
   if (!term) throw new Error('No word provided');
@@ -435,40 +454,150 @@ export async function lookupDefinition(word) {
     return cached.data;
   }
 
-  const endpoints = [
-    `${API_BASE_URL}/api/extension/word-definition?word=${encodeURIComponent(term)}`,
-    `${API_BASE_URL}/api/word-definition/${encodeURIComponent(term)}`
-  ];
-  let lastError = null;
-  const nonce = await _getExtNonce();
+  const data = DICT_SOURCE === 'wiktapi'
+    ? await lookupViaWiktApi(term)
+    : await lookupViaMediaWiki(term);
 
-  for (const endpoint of endpoints) {
-    try {
-      const url = new URL(endpoint);
-      if (nonce) url.searchParams.set('ext_nonce', nonce);
-      const hadNonce = url.searchParams.has('ext_nonce');
-      const response = await fetch(url.toString(), {
-        method: 'GET',
-        credentials: 'omit',
-        mode: 'cors',
-      });
-      if (!response.ok) {
-        lastError = new Error(`API request failed: ${response.status} ${response.statusText}`);
-        continue;
-      }
-      const data = await response.json();
-      if (hadNonce) {
-        definitionCache.set(term, { data, timestamp: now });
-      }
-      return data;
-    } catch (err) {
-      lastError = err;
-      console.error('Definition fetch exception', endpoint, err);
-      continue;
+  // Wiktionary is public data (no nonce gate), so cache every resolved result —
+  // including structured "not found" so repeated misses don't re-hit the network.
+  definitionCache.set(term, { data, timestamp: now });
+  return data;
+}
+
+// WiktAPI: clean JSON — { word, edition, entries:[{ pos, senses:[{glosses:[]}], forms:[], sounds:[] }] }.
+async function lookupViaWiktApi(term) {
+  const url = `${WIKTAPI_BASE}/v1/${WIKT_EDITION}/word/${encodeURIComponent(term)}?lang=${WIKT_EDITION}`;
+  const response = await fetch(url, { method: 'GET', credentials: 'omit', mode: 'cors' });
+  if (response.status === 404) return { error: true };
+  if (!response.ok) throw new Error(`Dictionary request failed: ${response.status} ${response.statusText}`);
+
+  const raw = await response.json();
+  if (!raw || raw.error || !Array.isArray(raw.entries) || raw.entries.length === 0) {
+    return { error: true };
+  }
+
+  const senses = [];
+  const kana = new Set();
+  for (const entry of raw.entries) {
+    const pos = entry.pos ? [String(entry.pos)] : [];
+    for (const sense of (entry.senses || [])) {
+      const glosses = (sense.glosses || []).map((g) => String(g).trim()).filter(Boolean);
+      if (glosses.length) senses.push({ glosses, pos });
+      if (senses.length >= DICTIONARY_MAX_SENSES) break;
+    }
+    // Reading hints when the edition supplies kana forms.
+    for (const form of (entry.forms || [])) {
+      const r = (form?.form || '').trim();
+      if (r && /^[぀-ゟ゠-ヿー]+$/.test(r)) kana.add(r);
+    }
+    if (senses.length >= DICTIONARY_MAX_SENSES) break;
+  }
+
+  if (!senses.length) return { error: true };
+  return { entries: [{ senses, kana: [...kana] }] };
+}
+
+// ja.wiktionary Action API. Service workers lack DOMParser, so the rendered HTML
+// is parsed with focused regexes scoped to the Japanese (日本語) L2 section.
+async function lookupViaMediaWiki(term, depth = 0) {
+  const url = `${MEDIAWIKI_BASE}/w/api.php?action=parse&page=${encodeURIComponent(term)}`
+    + `&prop=text&format=json&formatversion=2&redirects=1&origin=*`;
+  const response = await fetch(url, { method: 'GET', credentials: 'omit', mode: 'cors' });
+  if (!response.ok) throw new Error(`Dictionary request failed: ${response.status} ${response.statusText}`);
+
+  const json = await response.json();
+  if (json?.error) return { error: true }; // e.g. missingtitle
+  const html = json?.parse?.text;
+  if (typeof html !== 'string' || !html) return { error: true };
+
+  const senses = parseJaWiktionaryHtml(html);
+  if (!senses.length) return { error: true };
+
+  // ja.wiktionary often stores a kanji-spelled headword (e.g. 食べる) as a stub
+  // that points to the kana entry (たべる) where the real senses live. Follow
+  // that pointer once so dictionary-form verbs resolve to actual definitions.
+  if (depth === 0) {
+    const target = detectKanjiSpellingTarget(senses);
+    if (target && target !== term) {
+      const followed = await lookupViaMediaWiki(target, depth + 1);
+      if (!followed.error) return followed;
     }
   }
 
-  throw lastError || new Error('Definition lookup failed');
+  return { entries: [{ senses, kana: [] }] };
+}
+
+// A "kanji spelling of X" / "see X" stub points to the kana entry that holds the
+// real senses. Gate on the structural POS marker (e.g. 和語の漢字表記) to avoid
+// false redirects from normal definitions that merely mention 参照, then pull the
+// kana target out of the gloss.
+function detectKanjiSpellingTarget(senses) {
+  for (const sense of senses) {
+    if (!/(?:漢字表記|異体字|旧字体|新字体)/.test((sense.pos || []).join(''))) continue;
+    const gloss = (sense.glosses[0] || '').trim();
+    let m = gloss.match(/([぀-ゟ゠-ヿー]+)の(?:漢字表記|異体字|旧字体|新字体)/);
+    if (m) return m[1];
+    m = gloss.match(/([぀-ゟ゠-ヿー]+)\s*参照/);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+// Best-effort extraction of sense glosses from ja.wiktionary rendered HTML.
+// Walks headings and <ol> lists in document order, attaching the nearest
+// preceding heading (a Japanese POS label like 名詞/動詞) to each list's items.
+function parseJaWiktionaryHtml(html) {
+  const senses = [];
+
+  // Scope to the Japanese (日本語) L2 section when present; cut at the next L2.
+  let section = html;
+  const jaIdx = html.search(/id="日本語"/);
+  if (jaIdx !== -1) {
+    const after = html.slice(jaIdx);
+    const nextH2 = after.slice(1).search(/<h2\b/i);
+    section = nextH2 >= 0 ? after.slice(0, nextH2 + 1) : after;
+  }
+
+  const tokenRe = /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>|<ol\b[^>]*>([\s\S]*?)<\/ol>/gi;
+  let currentPos = '';
+  let match;
+  while ((match = tokenRe.exec(section)) !== null) {
+    if (match[1] !== undefined) {
+      const headText = stripWiktionaryTags(match[1]);
+      if (headText && headText !== '日本語') currentPos = headText;
+      continue;
+    }
+    // Drop nested sub-sense lists so top-level <li> captures don't bleed.
+    const flat = match[2]
+      .replace(/<ol\b[\s\S]*?<\/ol>/gi, '')
+      .replace(/<ul\b[\s\S]*?<\/ul>/gi, '');
+    const liRe = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
+    let li;
+    while ((li = liRe.exec(flat)) !== null) {
+      const gloss = stripWiktionaryTags(li[1]);
+      if (gloss) senses.push({ glosses: [gloss], pos: currentPos ? [currentPos] : [] });
+      if (senses.length >= DICTIONARY_MAX_SENSES) return senses;
+    }
+  }
+
+  return senses;
+}
+
+function stripWiktionaryTags(fragment) {
+  return String(fragment)
+    .replace(/<sup[^>]*class="[^"]*reference[^"]*"[\s\S]*?<\/sup>/gi, '') // [1] footnote refs
+    .replace(/<[^>]+>/g, '')
+    .replace(/&#(\d+);/g, (_, n) => { const c = Number(n); return c ? String.fromCodePoint(c) : ''; })
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => { const c = parseInt(n, 16); return c ? String.fromCodePoint(c) : ''; })
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/\[\d+\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export async function fetchExampleSentence(word) {

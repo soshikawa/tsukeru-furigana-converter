@@ -12,7 +12,8 @@
   ],
   "host_permissions": [
     "https://www.ezfurigana.com/*",
-    "*://*.ezfurigana.com/*"
+    "*://*.ezfurigana.com/*",
+    "https://ja.wiktionary.org/*"
   ],
   "action": {
     "default_popup": "popup.html",

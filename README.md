@@ -28,9 +28,9 @@ Read Japanese tweets directly in your feed.
 
 ![Twitter Example](screenshots/twitter.png)
 
-### 🔤 Offline Dictionary Tooltips & JLPT Filtering
+### 🔤 Dictionary Tooltips & JLPT Filtering
 
-Click any word for instant definitions, kanji breakdowns, and example sentences. In Settings, filter out N5/N4 kana readings to reduce visual clutter on pages you're already comfortable with.
+Click any word for instant definitions (sourced from [Japanese Wiktionary](https://ja.wiktionary.org)), kanji breakdowns, and example sentences. In Settings, filter out N5/N4 kana readings to reduce visual clutter on pages you're already comfortable with.
 
 ### 💾 Vocabulary Builder & Anki Export
 
@@ -70,6 +70,8 @@ Pure Vanilla MV3 with native ES Modules — no bundler, no build step. The sourc
 Tsukeru does not collect, track, or store user data.
 
 Text is sent to the EZFurigana backend only when you explicitly apply furigana. It is processed server-side to generate readings and discarded immediately after. No text is logged, retained, or associated with a user.
+
+When you click a word for a definition, only that single word is sent to Japanese Wiktionary (`ja.wiktionary.org`) to fetch its dictionary entry. No page content, surrounding sentence, or browsing history is sent.
 
 No personal information, browsing history, or page content is collected.
 
@@ -148,7 +150,7 @@ The extension uses the strictest minimum permissions across all browsers:
 - **contextMenus**
   Provides Apply and Clear actions via right-click.
 - **host_permissions**
-  Network access is hard-restricted to `https://www.ezfurigana.com/*`. No wildcard `<all_urls>` access is requested.
+  Network access is limited to `https://www.ezfurigana.com/*` (furigana, example sentences, kanji breakdown, audio) and `https://ja.wiktionary.org/*` (word-definition tooltips). No wildcard `<all_urls>` network access is requested.
 
 ---
 

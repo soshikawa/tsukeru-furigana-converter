@@ -506,6 +506,64 @@ function renderDefinitionTooltip(tooltip, wordInfo, data) {
 
   loadExampleSentence(wordInfo.word);
   loadKanjiBreakdown(wordInfo.word);
+  annotateDefinitionFurigana(tooltip, wordInfo.word);
+}
+
+// ── Furigana over the definition glosses ──────────────────────────────────────
+// The definitions come from Japanese Wiktionary as plain Japanese text. Run the
+// gloss strings through the same furigana backend the page uses (one batched
+// request via the shared marker protocol) and swap in the ruby-annotated HTML.
+// Best-effort and display-only: the underlying definition data stays plain text
+// (so saved vocabulary / Anki export are unaffected), and any failure simply
+// leaves the plain glosses in place.
+async function annotateDefinitionFurigana(tooltip, word) {
+  try {
+    if (!chrome.runtime?.id) return;
+
+    const targets = [...tooltip.querySelectorAll('.tsukeru-sense-gloss')]
+      .filter((el) => /[一-龯㐀-䶿]/.test(el.textContent || '')); // only glosses containing kanji
+    if (!targets.length) return;
+
+    const markers = [];
+    let payload = '';
+    targets.forEach((el, i) => {
+      // TOKEN_PREFIX is a const from content-dom.js; marker format mirrors buildBatches().
+      const marker = `${TOKEN_PREFIX}def_${i}__`;
+      markers.push(marker);
+      payload += marker + (el.textContent || '');
+    });
+
+    const furiganaType = (typeof lastAppliedSettings !== 'undefined' && lastAppliedSettings?.furiganaType) || 'hiragana';
+    const response = await chrome.runtime.sendMessage({
+      action: 'processFurigana',
+      payload: {
+        textContent: payload,
+        settings: { furiganaType, firstOccurrenceOnly: false },
+        tabUrl: window.location.href,
+      },
+    });
+
+    if (!response?.success || !response.processedHTML) return;
+    // Bail if the user clicked a different word while the request was in flight.
+    if (tooltip.dataset.word !== word) return;
+
+    const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const splitRegex = new RegExp(`(${markers.map(escapeRe).join('|')})`, 'g');
+    const chunks = response.processedHTML.split(splitRegex).filter(Boolean);
+    const idxByMarker = new Map(markers.map((m, i) => [m, i]));
+
+    let current = -1;
+    for (const chunk of chunks) {
+      if (idxByMarker.has(chunk)) { current = idxByMarker.get(chunk); continue; }
+      if (current === -1) continue;
+      const el = targets[current];
+      // sanitizeHtmlFragment (content-dom.js) whitelists ruby/rt, stripping anything else.
+      if (el && el.isConnected) el.innerHTML = sanitizeHtmlFragment(chunk);
+      current = -1;
+    }
+  } catch (_) {
+    // Non-fatal: leave the plain-text glosses as they are.
+  }
 }
 
 // ── Dictionary lookup ─────────────────────────────────────────────────────────

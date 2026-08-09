@@ -270,6 +270,13 @@
   /* text-sm */
 }
 
+/* Furigana injected over the definition/example text inherits the surrounding
+   text color so readings match the entry and stay legible in both themes.
+   The leading :root beats the page's `:root[...] rt` rule (0,2,1) at (0,2,2). */
+:root .tsukeru-word-tooltip ruby rt {
+  color: inherit;
+}
+
 .tsukeru-word-tooltip .tsukeru-sense-more {
   text-align: center;
   margin-top: 4px;
@@ -379,31 +386,38 @@
     background-color: #1f2937;
     color: #f9fafb;
     border-color: #374151;
+    /* Custom props consumed by inline-styled sections (alt-readings dropdown). */
+    --border: #374151;
+    --text: #f9fafb;
+    --text-muted: #cbd5e1;
   }
 
-  .tsukeru-word-tooltip .tsukeru-tooltip-word {
-    color: #f9fafb;
-    border-bottom-color: #60a5fa;
+  /* Headword + definition text render white/light on the dark card. */
+  .tsukeru-word-tooltip .tsukeru-header-row {
+    color: #ffffff;
   }
 
-  .tsukeru-word-tooltip .tsukeru-tooltip-reading {
-    color: #60a5fa;
+  .tsukeru-word-tooltip .tsukeru-sense-gloss {
+    color: #f3f4f6;
   }
 
-  .tsukeru-word-tooltip .tsukeru-tooltip-sense {
+  .tsukeru-word-tooltip .tsukeru-sense-pos,
+  .tsukeru-word-tooltip .tsukeru-sense-more,
+  .tsukeru-word-tooltip .tsukeru-tooltip-loading,
+  .tsukeru-word-tooltip .tsukeru-example-en {
+    color: #cbd5e1;
+  }
+
+  .tsukeru-word-tooltip .tsukeru-reading-text {
+    color: #93c5fd;
+  }
+
+  .tsukeru-word-tooltip .tsukeru-sense-row {
     border-left-color: #374151;
   }
 
-  .tsukeru-word-tooltip .tsukeru-tooltip-gloss {
-    color: #d1d5db;
-  }
-
-  .tsukeru-word-tooltip .tsukeru-tooltip-pos {
-    color: #9ca3af;
-  }
-
-  .tsukeru-word-tooltip .tsukeru-tooltip-loading {
-    color: #9ca3af;
+  .tsukeru-word-tooltip .tsukeru-async-section {
+    border-top-color: #374151;
   }
 
   .tsukeru-word-tooltip .tsukeru-tooltip-close,
