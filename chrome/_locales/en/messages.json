@@ -299,6 +299,9 @@
   "content_more_count": {
     "message": "+$1 more"
   },
+  "content_show_more_senses": {
+    "message": "Show more meanings"
+  },
   "content_example_sentence_count": {
     "message": "→ Example Sentence ($1)"
   },

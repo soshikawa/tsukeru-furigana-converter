@@ -437,7 +437,7 @@ const DEFAULT_DICT_SOURCE = 'auto';
 const WIKT_EDITION = 'ja';
 const WIKTAPI_BASE = 'https://api.wiktapi.dev';
 const MEDIAWIKI_BASE = 'https://ja.wiktionary.org';
-const DICTIONARY_MAX_SENSES = 6;
+const DICTIONARY_MAX_SENSES = 10;
 
 // Resolve the effective source. 'auto' (default) follows the UI language:
 // Japanese → Wiktionary (monolingual JP senses), otherwise TKGJE (English senses).

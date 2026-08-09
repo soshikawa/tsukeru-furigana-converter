@@ -322,6 +322,16 @@ function addTooltipInteractionHandlers() {
     };
   }
 
+  const moreSensesBtn = tooltip.querySelector('.tsukeru-sense-more-btn');
+  if (moreSensesBtn) {
+    moreSensesBtn.onclick = (e) => {
+      e.stopPropagation();
+      tooltip.querySelectorAll('.tsukeru-sense-hidden')
+        .forEach((el) => el.classList.remove('tsukeru-sense-hidden'));
+      moreSensesBtn.remove();
+    };
+  }
+
   const altToggle = tooltip.querySelector('.tsukeru-alt-readings-toggle');
   if (altToggle) {
     altToggle.onclick = (e) => {
@@ -523,13 +533,15 @@ function renderDefinitionTooltip(tooltip, wordInfo, data, uiLang = 'en') {
           </div>
       </div>`;
 
-  // DICTIONARY_MAX_SENSES is a const from content-dom.js
-  const sensesToShow = normalized.senses.slice(0, DICTIONARY_MAX_SENSES);
-  sensesToShow.forEach((sense) => {
+  // DICTIONARY_MAX_SENSES (from content-dom.js) is how many senses show up front;
+  // any extra senses are rendered hidden and revealed by the "show more" toggle.
+  const renderableSenses = normalized.senses.filter((s) => (s.glosses || []).join('; '));
+  const initialSenseCount = DICTIONARY_MAX_SENSES;
+  renderableSenses.forEach((sense, i) => {
     const gloss = (sense.glosses || []).join('; ');
-    if (!gloss) return;
+    const hidden = i >= initialSenseCount;
 
-    html += `<div class="tooltip-sense tsukeru-sense-row">`;
+    html += `<div class="tooltip-sense tsukeru-sense-row${hidden ? ' tsukeru-sense-hidden' : ''}">`;
     if (sense.pos && sense.pos.length) {
       const posText = sense.pos.slice(0, 2).map((p) => translatePos(p, uiLang)).join(', ');
       html += `<div class="tooltip-pos tsukeru-sense-pos">${escapeHtml(posText)}</div>`;
@@ -538,9 +550,12 @@ function renderDefinitionTooltip(tooltip, wordInfo, data, uiLang = 'en') {
     html += `</div>`;
   });
 
-  if (normalized.senses.length > sensesToShow.length) {
-    const moreCount = String(normalized.senses.length - sensesToShow.length);
-    html += `<div class="tooltip-pos tsukeru-sense-more">${escapeHtml(t('content_more_count', [moreCount], `+${moreCount} more`))}</div>`;
+  if (renderableSenses.length > initialSenseCount) {
+    const moreCount = String(renderableSenses.length - initialSenseCount);
+    const moreLabel = uiLang === 'ja' ? 'もっと意味を見る'
+      : uiLang === 'en' ? 'Show more meanings'
+        : t('content_show_more_senses', undefined, 'Show more meanings');
+    html += `<button type="button" class="tsukeru-sense-more tsukeru-sense-more-btn">${escapeHtml(moreLabel)} (+${escapeHtml(moreCount)})</button>`;
   }
 
   html += generateAltReadingsDropdown(wordInfo.altReadings, Date.now());

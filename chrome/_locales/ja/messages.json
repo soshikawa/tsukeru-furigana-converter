@@ -299,6 +299,9 @@
   "content_more_count": {
     "message": "さらに$1件"
   },
+  "content_show_more_senses": {
+    "message": "もっと意味を見る"
+  },
   "content_example_sentence_count": {
     "message": "→ 例文 ($1)"
   },

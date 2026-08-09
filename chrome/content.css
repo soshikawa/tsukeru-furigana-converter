@@ -284,6 +284,26 @@
   color: #6b7280;
 }
 
+.tsukeru-word-tooltip .tsukeru-sense-hidden {
+  display: none;
+}
+
+.tsukeru-word-tooltip .tsukeru-sense-more-btn {
+  display: block;
+  width: 100%;
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 4px 0;
+  font: inherit;
+  font-size: 12px;
+  color: #2563eb;
+}
+
+.tsukeru-word-tooltip .tsukeru-sense-more-btn:hover {
+  text-decoration: underline;
+}
+
 .tsukeru-word-tooltip .tsukeru-tooltip-loading {
   text-align: center;
   color: #6b7280;
@@ -406,6 +426,10 @@
   .tsukeru-word-tooltip .tsukeru-tooltip-loading,
   .tsukeru-word-tooltip .tsukeru-example-en {
     color: #cbd5e1;
+  }
+
+  .tsukeru-word-tooltip .tsukeru-sense-more-btn {
+    color: #60a5fa;
   }
 
   .tsukeru-word-tooltip .tsukeru-reading-text {
